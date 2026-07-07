@@ -1,0 +1,5 @@
+{
+	"*.{ts,js}": ["oxlint --fix", "oxfmt --write"],
+	"*.{json,jsonc,json5}": ["oxfmt --write"],
+	"*.{html,md,mdx,yml,yaml}": ["oxfmt --write"]
+}

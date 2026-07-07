@@ -1,0 +1,15 @@
+{
+	"languages": {
+		"TypeScript": {
+			"tab_size": 2,
+			"hard_tabs": false,
+			"formatter": {
+				"external": {
+					"command": "oxfmt",
+					"arguments": ["--stdin-file-path", "{buffer_path}"]
+				}
+			},
+			"language_servers": ["oxlint"]
+		}
+	}
+}
