@@ -1,22 +1,25 @@
 /**
- * Peer Extension - Delegate tasks to an isolated subagent with custom instructions
- *
- * Spawns a separate `pi` process with the same cwd (inheriting context files,
- * skills, themes, AGENTS.md) and appends peer instructions to the system prompt.
- *
- * Unlike the built-in subagent extension, peer takes inline instructions and task
- * parameters instead of predefined agent configs.
- *
- * Usage (LLM calls):
- *   { task: "Review this code", instructions: "You are a senior engineer...", model: "sonnet" }
- */
+	* Peer Extension - Delegate tasks to an isolated subagent with custom instructions
+	*
+	* Spawns a separate `pi` process with the same cwd (inheriting context files,
+	* skills, themes, AGENTS.md) and appends peer instructions to the system prompt.
+	*
+	* Unlike the built-in subagent extension, peer takes inline instructions and task
+	* parameters instead of predefined agent configs.
+	*
+	* Usage (LLM calls):
+	*   { task: "Review this code", instructions: "You are a senior engineer...", model: "sonnet" }
+	*/
 
 import { spawn } from "node:child_process";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import type { Message } from "@earendil-works/pi-ai";
-import type { ExtensionAPI, AgentToolResult } from "@earendil-works/pi-coding-agent";
+import type {
+	ExtensionAPI,
+	AgentToolResult,
+} from "@earendil-works/pi-coding-agent";
 import { keyHint } from "@earendil-works/pi-coding-agent";
 import { Container, Markdown, Spacer, Text } from "@earendil-works/pi-tui";
 import type { Theme } from "@earendil-works/pi-tui";
@@ -64,7 +67,8 @@ function formatTokens(count: number): string {
 
 function formatUsageStats(usage: UsageStats, model?: string): string {
 	const parts: string[] = [];
-	if (usage.turns) parts.push(`${usage.turns} turn${usage.turns > 1 ? "s" : ""}`);
+	if (usage.turns)
+		parts.push(`${usage.turns} turn${usage.turns > 1 ? "s" : ""}`);
 	if (usage.input) parts.push(`↑${formatTokens(usage.input)}`);
 	if (usage.output) parts.push(`↓${formatTokens(usage.output)}`);
 	if (usage.cacheRead) parts.push(`R${formatTokens(usage.cacheRead)}`);
@@ -100,7 +104,11 @@ function getDisplayItems(messages: Message[]): DisplayItem[] {
 			for (const part of msg.content) {
 				if (part.type === "text") items.push({ type: "text", text: part.text });
 				else if (part.type === "toolCall")
-					items.push({ type: "toolCall", name: part.name, args: part.arguments });
+					items.push({
+						type: "toolCall",
+						name: part.name,
+						args: part.arguments,
+					});
 			}
 		}
 	}
@@ -120,20 +128,27 @@ function formatToolCall(
 	switch (toolName) {
 		case "bash": {
 			const command = (args.command as string) || "...";
-			const preview = command.length > 60 ? `${command.slice(0, 60)}...` : command;
+			const preview =
+				command.length > 60 ? `${command.slice(0, 60)}...` : command;
 			return themeFg("muted", "$ ") + themeFg("toolOutput", preview);
 		}
 		case "read": {
 			const rawPath = (args.file_path || args.path || "...") as string;
-			return themeFg("muted", "read ") + themeFg("accent", shortenPath(rawPath));
+			return (
+				themeFg("muted", "read ") + themeFg("accent", shortenPath(rawPath))
+			);
 		}
 		case "write": {
 			const rawPath = (args.file_path || args.path || "...") as string;
-			return themeFg("muted", "write ") + themeFg("accent", shortenPath(rawPath));
+			return (
+				themeFg("muted", "write ") + themeFg("accent", shortenPath(rawPath))
+			);
 		}
 		case "edit": {
 			const rawPath = (args.file_path || args.path || "...") as string;
-			return themeFg("muted", "edit ") + themeFg("accent", shortenPath(rawPath));
+			return (
+				themeFg("muted", "edit ") + themeFg("accent", shortenPath(rawPath))
+			);
 		}
 		case "ls": {
 			const rawPath = (args.path || ".") as string;
@@ -142,7 +157,11 @@ function formatToolCall(
 		case "find": {
 			const pattern = (args.pattern || "*") as string;
 			const rawPath = (args.path || ".") as string;
-			return themeFg("muted", "find ") + themeFg("accent", pattern) + themeFg("dim", ` in ${shortenPath(rawPath)}`);
+			return (
+				themeFg("muted", "find ") +
+				themeFg("accent", pattern) +
+				themeFg("dim", ` in ${shortenPath(rawPath)}`)
+			);
 		}
 		case "grep": {
 			const pattern = (args.pattern || "") as string;
@@ -155,7 +174,8 @@ function formatToolCall(
 		}
 		default: {
 			const argsStr = JSON.stringify(args);
-			const preview = argsStr.length > 50 ? `${argsStr.slice(0, 50)}...` : argsStr;
+			const preview =
+				argsStr.length > 50 ? `${argsStr.slice(0, 50)}...` : argsStr;
 			return themeFg("accent", toolName) + themeFg("dim", ` ${preview}`);
 		}
 	}
@@ -171,7 +191,14 @@ function getPiInvocation(args: string[]): { command: string; args: string[] } {
 		try {
 			const stat = fs.statSync(currentScript);
 			if (stat.isFile()) {
-				return { command: process.execPath, args: [currentScript, ...args] };
+				// Check if currentScript is within the current working directory.
+				// If not (e.g. running from dev repo), spawned child process may
+				// not have access to it — fall back to "pi" CLI.
+				const cwd = process.cwd();
+				const relative = path.relative(cwd, currentScript);
+				if (!relative.startsWith("..") && !path.isAbsolute(relative)) {
+					return { command: process.execPath, args: [currentScript, ...args] };
+				}
 			}
 		} catch {
 			// stat failed, fall through
@@ -189,10 +216,15 @@ function getPiInvocation(args: string[]): { command: string; args: string[] } {
 
 // ── Temp File for --append-system-prompt ───────────────────────────────────
 
-async function writePromptToTempFile(instructions: string): Promise<{ dir: string; filePath: string }> {
+async function writePromptToTempFile(
+	instructions: string,
+): Promise<{ dir: string; filePath: string }> {
 	const tmpDir = await fs.promises.mkdtemp(path.join(os.tmpdir(), "pi-peer-"));
 	const filePath = path.join(tmpDir, "peer-instructions.md");
-	await fs.promises.writeFile(filePath, instructions, { encoding: "utf-8", mode: 0o600 });
+	await fs.promises.writeFile(filePath, instructions, {
+		encoding: "utf-8",
+		mode: 0o600,
+	});
 	return { dir: tmpDir, filePath };
 }
 
@@ -216,7 +248,15 @@ async function runPeer(
 		exitCode: 0,
 		messages: [],
 		stderr: "",
-		usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, cost: 0, contextTokens: 0, turns: 0 },
+		usage: {
+			input: 0,
+			output: 0,
+			cacheRead: 0,
+			cacheWrite: 0,
+			cost: 0,
+			contextTokens: 0,
+			turns: 0,
+		},
 		model: model,
 		stopReason: undefined,
 		errorMessage: undefined,
@@ -246,9 +286,11 @@ async function runPeer(
 			const proc = spawn(invocation.command, invocation.args, {
 				cwd: ctxCwd,
 				shell: false,
-				stdio: ["ignore", "pipe", "pipe"],
+				stdio: ["pipe", "pipe", "pipe"],
 				timeout: timeout,
 			});
+			// Close stdin so child process doesn't block waiting for input
+			if (proc.stdin) proc.stdin.end();
 
 			let buffer = "";
 
@@ -285,7 +327,12 @@ async function runPeer(
 					}
 
 					onUpdate?.({
-						content: [{ type: "text", text: getFinalOutput(result.messages) || "(running...)" }],
+						content: [
+							{
+								type: "text",
+								text: getFinalOutput(result.messages) || "(running...)",
+							},
+						],
 						details: {
 							model: result.model || "unknown",
 							usage: { ...result.usage },
@@ -367,14 +414,17 @@ export default function (pi: ExtensionAPI) {
 			"The subagent inherits the same project context (AGENTS.md, skills, themes) and defaults to the current model.",
 			"Use peer when you need a different perspective, role-play, or isolated reasoning on a sub-task.",
 		].join(" "),
-		promptSnippet: "Delegate a task to an isolated subagent with custom role instructions",
+		promptSnippet:
+			"Delegate a task to an isolated subagent with custom role instructions",
 		promptGuidelines: [
 			"Use peer when you need a different perspective, role-play, or isolated reasoning on a sub-task.",
 			"Provide clear instructions that define the peer's persona and constraints.",
 			"After receiving the peer's response, incorporate it and continue your current task.",
 		],
 		parameters: Type.Object({
-			task: Type.String({ description: "Specific task to delegate to the peer" }),
+			task: Type.String({
+				description: "Specific task to delegate to the peer",
+			}),
 			instructions: Type.String({
 				description:
 					"Role, constraints, or specialized instructions appended to the system prompt. Defines who the peer is and how it should approach the task.",
@@ -406,7 +456,8 @@ export default function (pi: ExtensionAPI) {
 				ctx.cwd,
 			);
 
-			const { exitCode, messages, stderr, usage, stopReason, errorMessage } = exitResult;
+			const { exitCode, messages, stderr, usage, stopReason, errorMessage } =
+				exitResult;
 			const resolvedModel = exitResult.model || model || "unknown";
 			const output = getFinalOutput(messages) || "(no output)";
 
@@ -424,7 +475,12 @@ export default function (pi: ExtensionAPI) {
 			if (exitCode !== 0) {
 				const errorOutput = errorMessage || stderr || output;
 				return {
-					content: [{ type: "text", text: `Peer failed (exit ${exitCode}): ${errorOutput}` }],
+					content: [
+						{
+							type: "text",
+							text: `Peer failed (exit ${exitCode}): ${errorOutput}`,
+						},
+					],
 					details,
 					isError: true,
 				};
@@ -433,16 +489,31 @@ export default function (pi: ExtensionAPI) {
 			// Error: explicit error/aborted stop reason
 			if (stopReason === "error" || stopReason === "aborted") {
 				return {
-					content: [{ type: "text", text: `Peer ${stopReason}: ${errorMessage || output}` }],
+					content: [
+						{
+							type: "text",
+							text: `Peer ${stopReason}: ${errorMessage || output}`,
+						},
+					],
 					details,
 					isError: true,
 				};
 			}
 
 			// Warning: non-standard stop (truncated, max_tokens, etc.)
-			if (stopReason && stopReason !== "end") {
+			if (
+				stopReason &&
+				stopReason !== "end" &&
+				stopReason !== "stop" &&
+				stopReason !== "stopSequence"
+			) {
 				return {
-					content: [{ type: "text", text: `Peer stopped (${stopReason}):\n\n${output}` }],
+					content: [
+						{
+							type: "text",
+							text: `Peer stopped (${stopReason}):\n\n${output}`,
+						},
+					],
 					details,
 					isError: true,
 				};
@@ -456,7 +527,10 @@ export default function (pi: ExtensionAPI) {
 		},
 
 		renderCall(args, theme: Theme, _context) {
-			const taskPreview = args.task?.length > 60 ? `${args.task.slice(0, 60)}...` : args.task || "...";
+			const taskPreview =
+				args.task?.length > 60
+					? `${args.task.slice(0, 60)}...`
+					: args.task || "...";
 			let text =
 				theme.fg("toolTitle", theme.bold("peer ")) +
 				theme.fg("muted", args.model ? `(${args.model})` : "(current model)");
@@ -468,7 +542,11 @@ export default function (pi: ExtensionAPI) {
 			const details = result.details as PeerDetails | undefined;
 			if (!details) {
 				const text = result.content[0];
-				return new Text(text?.type === "text" ? text.text : "(no output)", 0, 0);
+				return new Text(
+					text?.type === "text" ? text.text : "(no output)",
+					0,
+					0,
+				);
 			}
 
 			const displayItems = getDisplayItems(details.messages);
@@ -491,10 +569,13 @@ export default function (pi: ExtensionAPI) {
 				container.addChild(new Spacer(1));
 
 				// Instructions
-				container.addChild(new Text(theme.fg("muted", "─── Instructions ───"), 0, 0));
-				const instrPreview = details.instructions.length > 200
-					? `${details.instructions.slice(0, 200)}...`
-					: details.instructions;
+				container.addChild(
+					new Text(theme.fg("muted", "─── Instructions ───"), 0, 0),
+				);
+				const instrPreview =
+					details.instructions.length > 200
+						? `${details.instructions.slice(0, 200)}...`
+						: details.instructions;
 				container.addChild(new Text(theme.fg("dim", instrPreview), 0, 0));
 				container.addChild(new Spacer(1));
 
@@ -513,7 +594,8 @@ export default function (pi: ExtensionAPI) {
 						if (item.type === "toolCall") {
 							container.addChild(
 								new Text(
-									theme.fg("muted", "→ ") + formatToolCall(item.name, item.args, theme.fg.bind(theme)),
+									theme.fg("muted", "→ ") +
+										formatToolCall(item.name, item.args, theme.fg.bind(theme)),
 									0,
 									0,
 								),
@@ -529,10 +611,13 @@ export default function (pi: ExtensionAPI) {
 				// Stderr (if any)
 				if (details.stderr) {
 					container.addChild(new Spacer(1));
-					container.addChild(new Text(theme.fg("muted", "─── Stderr ───"), 0, 0));
-					const stderrPreview = details.stderr.length > 500
-						? `${details.stderr.slice(0, 500)}...`
-						: details.stderr;
+					container.addChild(
+						new Text(theme.fg("muted", "─── Stderr ───"), 0, 0),
+					);
+					const stderrPreview =
+						details.stderr.length > 500
+							? `${details.stderr.slice(0, 500)}...`
+							: details.stderr;
 					container.addChild(new Text(theme.fg("dim", stderrPreview), 0, 0));
 				}
 
@@ -546,7 +631,9 @@ export default function (pi: ExtensionAPI) {
 			}
 
 			// Collapsed view
-			let text = theme.fg("toolTitle", theme.bold("peer ")) + theme.fg("muted", `(${details.model})`);
+			let text =
+				theme.fg("toolTitle", theme.bold("peer ")) +
+				theme.fg("muted", `(${details.model})`);
 
 			if (displayItems.length === 0) {
 				text += `\n${theme.fg("muted", "(no output)")}`;
@@ -554,7 +641,8 @@ export default function (pi: ExtensionAPI) {
 				// Show last few items
 				const toShow = displayItems.slice(-10);
 				const skipped = displayItems.length - toShow.length;
-				if (skipped > 0) text += `\n${theme.fg("muted", `... ${skipped} earlier items`)}`;
+				if (skipped > 0)
+					text += `\n${theme.fg("muted", `... ${skipped} earlier items`)}`;
 				for (const item of toShow) {
 					if (item.type === "text") {
 						const preview = item.text.split("\n").slice(0, 3).join("\n");
