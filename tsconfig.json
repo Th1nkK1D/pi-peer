@@ -9,8 +9,9 @@
 		"noEmit": true,
 		"forceConsistentCasingInFileNames": true,
 		"resolveJsonModule": true,
-		"isolatedModules": true
+		"isolatedModules": true,
+		"allowImportingTsExtensions": true
 	},
-	"include": ["index.ts"],
+	"include": ["src/**/*"],
 	"exclude": ["node_modules"]
 }
