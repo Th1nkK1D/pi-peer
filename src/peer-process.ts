@@ -159,10 +159,6 @@ export async function runPeer(
 						},
 					});
 				}
-
-				if (event.type === 'tool_result_end' && event.message) {
-					result.messages.push(event.message as Message);
-				}
 			};
 
 			proc.stdout.on('data', (data) => {
